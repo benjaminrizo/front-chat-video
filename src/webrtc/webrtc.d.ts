@@ -1,0 +1,6 @@
+// src/webrtc/webrtc.d.ts
+export function initWebRTC(): Promise<void>;
+export function disableOutgoingStream(): void;
+export function enableOutgoingStream(): void;
+export function toggleAudio(muted: boolean): void;
+export function toggleVideo(videoOff: boolean): void;

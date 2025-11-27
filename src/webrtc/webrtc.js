@@ -20,6 +20,13 @@ export const initWebRTC = async () => {
   if (Peer.WEBRTC_SUPPORT) {
     try {
       localMediaStream = await getMedia();
+      
+      // Mostrar el video local
+      const localVideoEl = document.getElementById("localVideo");
+      if (localVideoEl) {
+        localVideoEl.srcObject = localMediaStream;
+      }
+      
       initSocketConnection();
     } catch (error) {
       console.error("Failed to initialize WebRTC connection:", error);
@@ -30,17 +37,30 @@ export const initWebRTC = async () => {
 };
 
 /**
- * Gets the user's media stream (audio only).
+ * Gets the user's media stream (audio AND video).
  * @async
  * @function getMedia
  * @returns {Promise<MediaStream>} The user's media stream.
  */
 async function getMedia() {
   try {
-    return await navigator.mediaDevices.getUserMedia({ audio: true });
+    // Intentar con video primero
+    return await navigator.mediaDevices.getUserMedia({ 
+      audio: true,
+      video: true
+    });
   } catch (err) {
-    console.error("Failed to get user media:", err);
-    throw err;
+    console.warn("No se pudo obtener video, intentando solo con audio:", err);
+    // Si falla, intentar solo con audio
+    try {
+      return await navigator.mediaDevices.getUserMedia({ 
+        audio: true,
+        video: false
+      });
+    } catch (audioErr) {
+      console.error("Failed to get user media:", audioErr);
+      throw audioErr;
+    }
   }
 }
 
@@ -87,7 +107,7 @@ function handleNewUserConnected(theirId) {
  */
 function handleUserDisconnected(_id) {
   if (_id !== socket.id) {
-    removeClientAudioElement(_id);
+    removeClientMediaElements(_id);
     delete peers[_id];
   }
 }
@@ -199,20 +219,72 @@ export function enableOutgoingStream() {
 }
 
 /**
- * Creates media elements for a client.
+ * NUEVO: Mutear/desmutear solo el audio
+ */
+export function toggleAudio(muted) {
+  if (localMediaStream) {
+    const audioTracks = localMediaStream.getAudioTracks();
+    audioTracks.forEach(track => {
+      track.enabled = !muted;
+    });
+  }
+}
+
+/**
+ * NUEVO: Encender/apagar solo el video
+ */
+export function toggleVideo(videoOff) {
+  if (localMediaStream) {
+    const videoTracks = localMediaStream.getVideoTracks();
+    videoTracks.forEach(track => {
+      track.enabled = !videoOff;
+    });
+  }
+}
+
+/**
+ * Creates media elements for a client (AUDIO + VIDEO si disponible).
  * @function createClientMediaElements
  * @param {string} _id - The ID of the client.
  */
 function createClientMediaElements(_id) {
-  const audioEl = document.createElement("audio");
-  audioEl.id = `${_id}_audio`;
-  audioEl.controls = false;
-  audioEl.volume = 1;
-  document.body.appendChild(audioEl);
-
-  audioEl.addEventListener("loadeddata", () => {
-    audioEl.play();
-  });
+  // Crear contenedor para video/audio
+  const videoContainer = document.getElementById("remoteVideos");
+  if (videoContainer) {
+    const videoWrapper = document.createElement("div");
+    videoWrapper.id = `${_id}_wrapper`;
+    videoWrapper.className = "remote-video-wrapper";
+    
+    const videoEl = document.createElement("video");
+    videoEl.id = `${_id}_video`;
+    videoEl.autoplay = true;
+    videoEl.playsInline = true;
+    videoEl.muted = false;
+    
+    // Agregar un placeholder visual
+    const placeholder = document.createElement("div");
+    placeholder.id = `${_id}_placeholder`;
+    placeholder.style.cssText = `
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      color: white;
+      font-size: 48px;
+      font-weight: bold;
+    `;
+    placeholder.textContent = "🎤";
+    
+    videoWrapper.style.position = "relative";
+    videoWrapper.appendChild(videoEl);
+    videoWrapper.appendChild(placeholder);
+    videoContainer.appendChild(videoWrapper);
+  }
 }
 
 /**
@@ -222,20 +294,28 @@ function createClientMediaElements(_id) {
  * @param {MediaStream} stream - The new media stream.
  */
 function updateClientMediaElements(_id, stream) {
-  const audioEl = document.getElementById(`${_id}_audio`);
-  if (audioEl) {
-    audioEl.srcObject = new MediaStream([stream.getAudioTracks()[0]]);
+  const videoEl = document.getElementById(`${_id}_video`);
+  const placeholder = document.getElementById(`${_id}_placeholder`);
+  
+  if (videoEl) {
+    videoEl.srcObject = stream;
+    
+    // Ocultar placeholder si hay tracks de video
+    const hasVideo = stream.getVideoTracks().length > 0;
+    if (placeholder) {
+      placeholder.style.display = hasVideo ? "none" : "flex";
+    }
   }
 }
 
 /**
  * Removes media elements for a client.
- * @function removeClientAudioElement
+ * @function removeClientMediaElements
  * @param {string} _id - The ID of the client.
  */
-function removeClientAudioElement(_id) {
-  const audioEl = document.getElementById(`${_id}_audio`);
-  if (audioEl) {
-    audioEl.remove();
+function removeClientMediaElements(_id) {
+  const wrapper = document.getElementById(`${_id}_wrapper`);
+  if (wrapper) {
+    wrapper.remove();
   }
 }
