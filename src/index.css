@@ -1,85 +1,49 @@
 @import "tailwindcss";
 
-@theme {
-  --font-poppins: Poppins, sans-serif;
+/* ===================================
+   ESTILOS BASE PARA VIDEOS
+   =================================== */
+
+/* Video local - modo normal (cámara) */
+#localVideo {
+  width: 100%;
+  height: 100%;
+  border-radius: 0.75rem;
+  background-color: #000;
+  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.3);
+  object-fit: cover; /* cover para cámara */
 }
 
-body {
-  @apply font-poppins;
+/* Contenedor especial cuando se comparte pantalla */
+.screen-sharing-video-container {
+  min-height: 65vh;
+  max-height: 65vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
-.container-page > div:not(:has(form)) {
-  @apply h-lvh flex flex-col gap-4 justify-center items-center;
+/* Video local cuando se comparte pantalla */
+.screen-sharing-video-container #localVideo {
+  object-fit: contain !important; /* contain para pantalla compartida */
+  max-height: 65vh;
 }
 
-a {
-  @apply text-white hover:underline text-lg;
+/* ===================================
+   VIDEOS REMOTOS - GRID NORMAL
+   =================================== */
+
+#remoteVideos {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 1.5rem;
+  width: 100%;
+  padding: 0.5rem;
 }
 
-nav {
-  @apply fixed w-full;
-}
-
-nav,
-footer {
-  @apply flex gap-8 bg-purple-900 justify-center p-4 text-lg;
-}
-
-button {
-  @apply bg-purple-700 text-white py-2 p-2 rounded hover:bg-purple-800 w-48 text-lg cursor-pointer;
-}
-
-h1 {
-  @apply text-3xl font-bold text-center mb-12;
-  @apply bg-gradient-to-r from-violet-600 to-purple-600;
-  @apply bg-clip-text text-transparent;
-}
-
-h2 {
-  @apply text-2xl font-bold text-center mb-12;
-  @apply bg-gradient-to-r from-violet-300 to-purple-300;
-  @apply bg-clip-text text-transparent;
-}
-
-.container-page {
-  @apply min-h-screen flex items-center justify-center p-4;
-  @apply bg-gradient-to-br from-violet-50 to-purple-50 dark:from-gray-900 dark:to-gray-800;
-}
-
-.container-page > div {
-  @apply bg-white dark:bg-gray-800 rounded-xl shadow-lg;
-  @apply p-8 border border-gray-200 dark:border-gray-700;
-  @apply w-full max-w-md;
-  @apply transition-all duration-200 hover:shadow-xl;
-}
-
-.container-page label {
-  @apply block text-sm font-medium text-gray-700 dark:text-gray-300;
-}
-
-.container-page > div > div:last-child > button {
-  @apply w-full mt-1 flex items-center justify-center gap-3;
-  @apply bg-violet-600 hover:bg-violet-700 active:bg-violet-800;
-  @apply text-white shadow-lg hover:shadow-xl;
-  @apply transition-all duration-200 ease-in-out;
-  @apply transform hover:scale-105 active:scale-95;
-  @apply focus:outline-none focus:ring-4 focus:ring-violet-300 focus:ring-offset-2;
-}
-
-.container-page > div > div:last-child > button img {
-  @apply w-6 h-6;
-}
-
-input, textarea {
-  @apply text-white;
-}
-
-/* Estilos para videos remotos */
 .remote-video-wrapper {
   position: relative;
   width: 100%;
-  max-width: 100%;
-  margin: 0 auto;
   border-radius: 0.75rem;
   overflow: hidden;
   border: 3px solid #9333ea;
@@ -89,128 +53,87 @@ input, textarea {
 
 .remote-video-wrapper video {
   width: 100%;
-  height: auto;
-  min-height: 200px;
+  height: 100%;
   display: block;
   background-color: #000;
-}
-
-/* Cuando alguien comparte pantalla - videos en sidebar */
-.screen-sharing-active .remote-video-wrapper {
-  max-width: 100%;
-  margin-bottom: 0.75rem;
-}
-
-.screen-sharing-active .remote-video-wrapper video {
-  min-height: 150px;
-  max-height: 200px;
   object-fit: cover;
+  aspect-ratio: 16/9;
 }
 
-/* Grid normal cuando nadie comparte */
-#remoteVideos {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-  gap: 1.5rem;
-  width: 100%;
-  margin-top: 1.5rem;
-  padding: 0.5rem;
-}
+/* ===================================
+   SIDEBAR DE PARTICIPANTES
+   =================================== */
 
-/* Sidebar cuando alguien comparte pantalla */
-.screen-sharing-sidebar #remoteVideos {
+#sidebarVideos {
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
-  grid-template-columns: unset;
-  margin-top: 0;
 }
 
-/* Video local */
-#localVideo {
+#sidebarVideos .remote-video-wrapper {
+  border: 2px solid #9333ea;
+  border-radius: 0.5rem;
+}
+
+#sidebarVideos .remote-video-wrapper video {
   width: 100%;
-  max-width: 100%;
   height: auto;
-  min-height: 300px;
-  border-radius: 0.75rem;
-  background-color: #000;
-  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.3);
+  max-height: 150px;
+  min-height: 120px;
+  object-fit: cover;
 }
 
-/* Video local cuando se comparte pantalla - más grande */
-.screen-sharing-mode #localVideo {
-  min-height: 70vh;
-  max-height: 70vh;
-  object-fit: contain;
-}
+/* ===================================
+   PLACEHOLDER DE VIDEO
+   =================================== */
 
-/* Indicador de compartir pantalla */
-.screen-share-indicator {
+.video-placeholder {
+  position: absolute;
+  inset: 0;
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  padding: 0.5rem 1rem;
-  background: rgba(239, 68, 68, 0.1);
-  border-left: 4px solid #ef4444;
-  border-radius: 0.5rem;
-  margin-bottom: 1rem;
+  justify-content: center;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: white;
+  font-size: 48px;
+  font-weight: 700;
 }
 
-.screen-share-indicator .pulse-dot {
-  width: 0.75rem;
-  height: 0.75rem;
-  background-color: #ef4444;
-  border-radius: 50%;
-  animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
-}
+/* ===================================
+   SCROLLBAR PERSONALIZADO
+   =================================== */
 
-@keyframes pulse {
-  0%, 100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.5;
-  }
-}
-
-/* Mejorar scroll del chat */
-.overflow-y-auto::-webkit-scrollbar {
+.overflow-y-auto::-webkit-scrollbar,
+#sidebarVideos::-webkit-scrollbar {
   width: 8px;
 }
 
-.overflow-y-auto::-webkit-scrollbar-track {
-  background: #1f2937;
+.overflow-y-auto::-webkit-scrollbar-track,
+#sidebarVideos::-webkit-scrollbar-track {
+  background: #e5e7eb;
   border-radius: 4px;
 }
 
-.overflow-y-auto::-webkit-scrollbar-thumb {
-  background: #6b7280;
-  border-radius: 4px;
-}
-
-.overflow-y-auto::-webkit-scrollbar-thumb:hover {
+.overflow-y-auto::-webkit-scrollbar-thumb,
+#sidebarVideos::-webkit-scrollbar-thumb {
   background: #9333ea;
+  border-radius: 4px;
 }
 
-/* Estilos responsivos */
-@media (max-width: 640px) {
-  #remoteVideos {
-    grid-template-columns: 1fr;
-  }
-  
-  .screen-sharing-mode #localVideo {
-    min-height: 50vh;
-    max-height: 50vh;
-  }
+.overflow-y-auto::-webkit-scrollbar-thumb:hover,
+#sidebarVideos::-webkit-scrollbar-thumb:hover {
+  background: #7e22ce;
 }
 
-/* Transiciones suaves */
+/* ===================================
+   TRANSICIONES Y ANIMACIONES
+   =================================== */
+
 .remote-video-wrapper,
 #localVideo {
   transition: all 0.3s ease-in-out;
 }
 
-/* Hover effects en controles */
 button {
   transition: all 0.2s ease-in-out;
 }
@@ -227,4 +150,49 @@ button:active:not(:disabled) {
 button:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+/* ===================================
+   RESPONSIVE
+   =================================== */
+
+@media (max-width: 640px) {
+  #remoteVideos {
+    grid-template-columns: 1fr;
+  }
+  
+  .screen-sharing-video-container {
+    min-height: 50vh;
+    max-height: 50vh;
+  }
+  
+  .screen-sharing-video-container #localVideo {
+    max-height: 50vh;
+  }
+  
+  #sidebarVideos .remote-video-wrapper video {
+    max-height: 120px;
+    min-height: 100px;
+  }
+}
+
+@media (max-width: 1024px) {
+  #remoteVideos {
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  }
+}
+
+/* ===================================
+   UTILIDADES
+   =================================== */
+
+/* Asegurar que los videos nunca se estiren incorrectamente */
+video {
+  display: block;
+}
+
+/* Prevenir selección de texto en controles */
+button {
+  user-select: none;
+  -webkit-user-select: none;
 }

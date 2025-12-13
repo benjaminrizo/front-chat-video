@@ -40,7 +40,7 @@ export default function Interaction() {
 
   const connect = useCallback(async () => {
     try {
-      // 🔥 CRÍTICO: Esperar a que React renderice completamente los contenedores
+      // Esperar a que React renderice completamente los contenedores
       await new Promise(resolve => setTimeout(resolve, 100));
       
       await initWebRTC();

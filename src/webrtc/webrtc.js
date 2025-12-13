@@ -593,7 +593,7 @@ function updateClientMediaElements(_id, stream) {
   const placeholder = document.getElementById(`${_id}_placeholder`);
 
   if (videoEl) {
-    // 🔥 SOLUCIÓN: Forzar recreación del srcObject
+    // Forzar recreación del srcObject
     const oldSrc = videoEl.srcObject;
     
     // Si ya tiene un stream, limpiarlo primero
