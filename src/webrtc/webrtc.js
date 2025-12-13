@@ -40,10 +40,24 @@ export const initWebRTC = async () => {
 
   try {
     localMediaStream = await getMedia();
-    const localVideoEl = document.getElementById("localVideo");
-    if (localVideoEl && localMediaStream) {
-      localVideoEl.srcObject = localMediaStream;
-    }
+    
+    // ✅ FIX: Esperar a que el video esté montado en el DOM
+    const attachLocalVideo = () => {
+      const localVideoEl = document.getElementById("localVideo");
+      if (localVideoEl) {
+        localVideoEl.srcObject = localMediaStream;
+        // ✅ Forzar reproducción
+        localVideoEl.play().catch(e => console.warn("Error auto-play:", e));
+        console.log("✅ Video local asignado correctamente");
+      } else {
+        console.warn("⚠️ Video element no encontrado, reintentando...");
+        setTimeout(attachLocalVideo, 200);
+      }
+    };
+    
+    // Dar un pequeño delay para que React monte el elemento
+    setTimeout(attachLocalVideo, 100);
+    
     initSocketConnection();
   } catch (error) {
     console.error("Error inicializando WebRTC:", error);
