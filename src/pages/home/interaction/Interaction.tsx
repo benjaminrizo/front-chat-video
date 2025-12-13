@@ -40,6 +40,9 @@ export default function Interaction() {
 
   const connect = useCallback(async () => {
     try {
+      // 🔥 CRÍTICO: Esperar a que React renderice completamente los contenedores
+      await new Promise(resolve => setTimeout(resolve, 100));
+      
       await initWebRTC();
       setIsConnected(true);
 
@@ -115,14 +118,9 @@ export default function Interaction() {
             </div>
           )}
 
-          {/* cuando NO hay pantalla compartida, en desktop se divide en dos columnas */}
-          <div
-            className={`w-full flex gap-4 ${
-              someoneIsSharing ? "flex-row" : "flex-col lg:flex-row"
-            }`}
-          >
-            {/* Video local */}
-            <div className={someoneIsSharing ? "flex-1" : "w-full lg:w-1/2"}>
+          <div className="w-full flex flex-col lg:flex-row gap-4">
+            {/* Columna izquierda - Video local */}
+            <div className="w-full lg:w-1/2">
               <div className="relative w-full">
                 <div className="aspect-video w-full rounded-lg overflow-hidden bg-black">
                   <video
@@ -160,27 +158,28 @@ export default function Interaction() {
               </p>
             </div>
 
-            {/* Sidebar de participantes cuando hay pantalla */}
-            {someoneIsSharing && (
-              <div className="w-80 flex flex-col gap-3">
-                <h3 className="font-semibold text-gray-700 text-center pb-2 border-b">
+            {/* Columna derecha - Videos remotos Y Sidebar (ambos siempre en DOM) */}
+            <div className="w-full lg:w-1/2">
+              {/* Sidebar - Oculto cuando nadie comparte */}
+              <div className={someoneIsSharing ? "block" : "hidden"}>
+                <h3 className="font-semibold text-gray-700 text-center pb-2 border-b mb-3">
                   👥 Participantes
                 </h3>
-                <div
-                  id="sidebarVideos"
+                <div 
+                  id="sidebarVideos" 
                   className="flex flex-col gap-3 overflow-y-auto"
                   style={{ maxHeight: "70vh" }}
                 />
               </div>
-            )}
 
-            {/* Grid de remotos cuando NO hay pantalla */}
-            {!someoneIsSharing && (
+              {/* Grid - Oculto cuando alguien comparte */}
               <div
                 id="remoteVideos"
-                className="grid grid-cols-1 sm:grid-cols-2 gap-4 w-full mt-4 lg:w-1/2"
+                className={`grid grid-cols-1 sm:grid-cols-2 gap-4 ${
+                  someoneIsSharing ? "hidden" : "grid"
+                }`}
               />
-            )}
+            </div>
           </div>
 
           {/* Controles */}
