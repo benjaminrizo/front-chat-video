@@ -6,7 +6,6 @@ import {
   toggleVideo,
   startScreenShare,
   stopScreenShare,
-  getScreenSharingStatus,
 } from "../../../webrtc/webrtc";
 
 export default function Interaction() {
@@ -32,7 +31,11 @@ export default function Interaction() {
     };
 
     window.addEventListener("screenShareStatusChanged", handleScreenShareChange);
-    return () => window.removeEventListener("screenShareStatusChanged", handleScreenShareChange);
+    return () =>
+      window.removeEventListener(
+        "screenShareStatusChanged",
+        handleScreenShareChange
+      );
   }, []);
 
   const connect = useCallback(async () => {
@@ -40,7 +43,6 @@ export default function Interaction() {
       await initWebRTC();
       setIsConnected(true);
 
-      // Comprobar si la cámara está disponible
       const stream = await navigator.mediaDevices
         .getUserMedia({ audio: true, video: true })
         .catch(() => null);
@@ -68,7 +70,6 @@ export default function Interaction() {
   }, [isVideoOff]);
 
   const handleToggleScreenShare = useCallback(async () => {
-    // Si ya hay alguien compartiendo y no soy yo, no permitir
     if (someoneIsSharing && !isScreenSharing) {
       alert("Alguien ya está compartiendo pantalla.");
       return;
@@ -82,7 +83,6 @@ export default function Interaction() {
     }
   }, [isScreenSharing, someoneIsSharing]);
 
-  // Clase para body/container (opcional) según CSS que definiste
   useEffect(() => {
     const root = document.body;
     if (someoneIsSharing) {
@@ -104,39 +104,45 @@ export default function Interaction() {
         </button>
       ) : (
         <>
-          {/* Indicador de compartir pantalla */}
           {someoneIsSharing && (
             <div className="w-full mb-2 flex items-center gap-2 bg-red-50 p-3 rounded-lg border border-red-200">
               <div className="w-3 h-3 bg-red-500 rounded-full animate-pulse"></div>
               <span className="text-sm font-medium text-red-700">
-                {sharingUserId === "local" ? "🖥️ Estás compartiendo tu pantalla" : "🖥️ Alguien está compartiendo su pantalla"}
+                {sharingUserId === "local"
+                  ? "🖥️ Estás compartiendo tu pantalla"
+                  : "🖥️ Alguien está compartiendo su pantalla"}
               </span>
             </div>
           )}
 
-          {/* Layout principal */}
-          <div className={`w-full flex gap-4 ${someoneIsSharing ? "flex-row" : "flex-col"}`}>
-            {/* Video principal: local (cámara o pantalla) */}
-            <div className={`${someoneIsSharing ? "flex-1" : "w-full"}`}>
+          {/* cuando NO hay pantalla compartida, en desktop se divide en dos columnas */}
+          <div
+            className={`w-full flex gap-4 ${
+              someoneIsSharing ? "flex-row" : "flex-col lg:flex-row"
+            }`}
+          >
+            {/* Video local */}
+            <div className={someoneIsSharing ? "flex-1" : "w-full lg:w-1/2"}>
               <div className="relative w-full">
-                <video
-                  id="localVideo"
-                  autoPlay
-                  playsInline
-                  muted
-                  className="w-full rounded-lg border-2 border-purple-600 bg-gray-900"
-                  style={{
-                    display: hasVideo || isScreenSharing ? "block" : "none",
-                    minHeight: someoneIsSharing ? "500px" : "300px",
-                    maxHeight: "70vh",
-                    objectFit: "contain",
-                  }}
-                />
+                <div className="aspect-video w-full rounded-lg overflow-hidden bg-black">
+                  <video
+                    id="localVideo"
+                    autoPlay
+                    playsInline
+                    muted
+                    className="w-full h-full object-cover"
+                    style={{
+                      display: hasVideo || isScreenSharing ? "block" : "none",
+                    }}
+                  />
+                </div>
+
                 {!hasVideo && !isScreenSharing && (
                   <div
                     className="w-full rounded-lg border-2 border-purple-600 flex items-center justify-center text-white text-6xl"
                     style={{
-                      background: "linear-gradient(135deg, #667eea 0%, #764ba2 100%)",
+                      background:
+                        "linear-gradient(135deg, #667eea 0%, #764ba2 100%)",
                       minHeight: "300px",
                     }}
                   >
@@ -146,23 +152,33 @@ export default function Interaction() {
               </div>
 
               <p className="text-center text-sm text-gray-500 mt-2">
-                {isScreenSharing ? "📺 Compartiendo pantalla" : hasVideo ? "📹 Tu video" : "🎤 Solo audio - No hay cámara"}
+                {isScreenSharing
+                  ? "📺 Compartiendo pantalla"
+                  : hasVideo
+                  ? "📹 Tu video"
+                  : "🎤 Solo audio - No hay cámara"}
               </p>
             </div>
 
-            {/* Sidebar de participantes cuando hay alguien compartiendo */}
+            {/* Sidebar de participantes cuando hay pantalla */}
             {someoneIsSharing && (
               <div className="w-80 flex flex-col gap-3">
-                <h3 className="font-semibold text-gray-700 text-center pb-2 border-b">👥 Participantes</h3>
-                <div id="sidebarVideos" className="flex flex-col gap-3 overflow-y-auto" style={{ maxHeight: "70vh" }} />
+                <h3 className="font-semibold text-gray-700 text-center pb-2 border-b">
+                  👥 Participantes
+                </h3>
+                <div
+                  id="sidebarVideos"
+                  className="flex flex-col gap-3 overflow-y-auto"
+                  style={{ maxHeight: "70vh" }}
+                />
               </div>
             )}
 
-            {/* Grid de videos cuando NO hay pantalla compartida */}
+            {/* Grid de remotos cuando NO hay pantalla */}
             {!someoneIsSharing && (
               <div
                 id="remoteVideos"
-                className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 w-full mt-4"
+                className="grid grid-cols-1 sm:grid-cols-2 gap-4 w-full mt-4 lg:w-1/2"
               />
             )}
           </div>
@@ -172,7 +188,9 @@ export default function Interaction() {
             <button
               onClick={handleToggleMute}
               className={`px-6 py-3 rounded-lg font-medium transition shadow-md ${
-                isMuted ? "bg-red-600 hover:bg-red-700 text-white" : "bg-green-600 hover:bg-green-700 text-white"
+                isMuted
+                  ? "bg-red-600 hover:bg-red-700 text-white"
+                  : "bg-green-600 hover:bg-green-700 text-white"
               }`}
               title={isMuted ? "Activar micrófono" : "Silenciar micrófono"}
             >
@@ -184,9 +202,17 @@ export default function Interaction() {
                 onClick={handleToggleVideo}
                 disabled={isScreenSharing}
                 className={`px-6 py-3 rounded-lg font-medium transition shadow-md ${
-                  isVideoOff || isScreenSharing ? "bg-red-600 hover:bg-red-700 text-white" : "bg-green-600 hover:bg-green-700 text-white"
+                  isVideoOff || isScreenSharing
+                    ? "bg-red-600 hover:bg-red-700 text-white"
+                    : "bg-green-600 hover:bg-green-700 text-white"
                 } ${isScreenSharing ? "opacity-50 cursor-not-allowed" : ""}`}
-                title={isScreenSharing ? "No disponible mientras compartes pantalla" : isVideoOff ? "Activar cámara" : "Desactivar cámara"}
+                title={
+                  isScreenSharing
+                    ? "No disponible mientras compartes pantalla"
+                    : isVideoOff
+                    ? "Activar cámara"
+                    : "Desactivar cámara"
+                }
               >
                 {isVideoOff || isScreenSharing ? "📵 Cámara Off" : "📹 Cámara On"}
               </button>
@@ -196,9 +222,19 @@ export default function Interaction() {
               onClick={handleToggleScreenShare}
               disabled={someoneIsSharing && !isScreenSharing}
               className={`px-6 py-3 rounded-lg font-medium transition shadow-md ${
-                isScreenSharing ? "bg-red-600 hover:bg-red-700 text-white" : someoneIsSharing ? "bg-gray-400 cursor-not-allowed text-white" : "bg-blue-600 hover:bg-blue-700 text-white"
+                isScreenSharing
+                  ? "bg-red-600 hover:bg-red-700 text-white"
+                  : someoneIsSharing
+                  ? "bg-gray-400 cursor-not-allowed text-white"
+                  : "bg-blue-600 hover:bg-blue-700 text-white"
               }`}
-              title={isScreenSharing ? "Dejar de compartir" : someoneIsSharing ? "Alguien ya está compartiendo" : "Compartir pantalla"}
+              title={
+                isScreenSharing
+                  ? "Dejar de compartir"
+                  : someoneIsSharing
+                  ? "Alguien ya está compartiendo"
+                  : "Compartir pantalla"
+              }
             >
               {isScreenSharing ? "🛑 Detener" : "🖥️ Compartir"}
             </button>
