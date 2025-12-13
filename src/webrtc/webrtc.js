@@ -1,166 +1,185 @@
+// src/webrtc/webrtc.js
 import Peer from "simple-peer/simplepeer.min.js";
 import io from "socket.io-client";
 
-// URLs and credentials for WebRTC and ICE servers
 const serverWebRTCUrl = import.meta.env.VITE_WEBRTC_URL;
 const iceServerUrl = import.meta.env.VITE_ICE_SERVER_URL;
 const iceServerUsername = import.meta.env.VITE_ICE_SERVER_USERNAME;
 const iceServerCredential = import.meta.env.VITE_ICE_SERVER_CREDENTIAL;
 
 let socket = null;
-let peers = {};
+let peers = {}; // { [id]: { peerConnection, createdAt } }
 let localMediaStream = null;
+let screenStream = null;
+let isScreenSharing = false;
+let screenSharingPeerId = null;
 
-/**
- * Initializes the WebRTC connection if supported.
- * @async
- * @function init
- */
-export const initWebRTC = async () => {
-  if (Peer.WEBRTC_SUPPORT) {
-    try {
-      localMediaStream = await getMedia();
-      
-      // Mostrar el video local
-      const localVideoEl = document.getElementById("localVideo");
-      if (localVideoEl) {
-        localVideoEl.srcObject = localMediaStream;
-      }
-      
-      initSocketConnection();
-    } catch (error) {
-      console.error("Failed to initialize WebRTC connection:", error);
-    }
+// Emitir evento personalizado para notificar cambios (listener en React)
+function emitScreenShareEvent(isSharing, userId, isLocal = false) {
+  const event = new CustomEvent("screenShareStatusChanged", {
+    detail: { isSharing, userId, isLocal },
+  });
+  window.dispatchEvent(event);
+
+  // También manipulamos clases en body/container para CSS
+  const root = document.body;
+  if (isSharing) {
+    root.classList.add("screen-sharing-mode");
+    root.classList.add("screen-sharing-active");
   } else {
-    console.warn("WebRTC is not supported in this browser.");
+    root.classList.remove("screen-sharing-mode");
+    root.classList.remove("screen-sharing-active");
+  }
+
+  // Sidebar class (when someone is sharing)
+  if (isSharing) {
+    root.classList.add("screen-sharing-sidebar");
+  } else {
+    root.classList.remove("screen-sharing-sidebar");
+  }
+}
+
+// Inicialización pública
+export const initWebRTC = async () => {
+  if (!Peer.WEBRTC_SUPPORT) {
+    console.warn("WebRTC no soportado en este navegador.");
+    return;
+  }
+
+  try {
+    localMediaStream = await getMedia();
+    const localVideoEl = document.getElementById("localVideo");
+    if (localVideoEl && localMediaStream) {
+      localVideoEl.srcObject = localMediaStream;
+    }
+
+    initSocketConnection();
+  } catch (error) {
+    console.error("Error inicializando WebRTC:", error);
   }
 };
 
-/**
- * Gets the user's media stream (audio AND video).
- * @async
- * @function getMedia
- * @returns {Promise<MediaStream>} The user's media stream.
- */
 async function getMedia() {
   try {
-    // Intentar con video primero
-    return await navigator.mediaDevices.getUserMedia({ 
+    return await navigator.mediaDevices.getUserMedia({
       audio: true,
-      video: true
+      video: true,
     });
   } catch (err) {
-    console.warn("No se pudo obtener video, intentando solo con audio:", err);
-    // Si falla, intentar solo con audio
+    console.warn("No se pudo obtener video; intento solo audio:", err);
     try {
-      return await navigator.mediaDevices.getUserMedia({ 
-        audio: true,
-        video: false
-      });
+      return await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
     } catch (audioErr) {
-      console.error("Failed to get user media:", audioErr);
+      console.error("No se pudo obtener media:", audioErr);
       throw audioErr;
     }
   }
 }
 
-/**
- * Initializes the socket connection and sets up event listeners.
- * @function initSocketConnection
- */
 function initSocketConnection() {
   socket = io(serverWebRTCUrl);
+
+  socket.on("connect", () => {
+    console.log("Socket conectado:", socket.id);
+  });
 
   socket.on("introduction", handleIntroduction);
   socket.on("newUserConnected", handleNewUserConnected);
   socket.on("userDisconnected", handleUserDisconnected);
   socket.on("signal", handleSignal);
+  socket.on("screenShareStarted", handleRemoteScreenShareStarted);
+  socket.on("screenShareStopped", handleRemoteScreenShareStopped);
 }
 
-/**
- * Handles the introduction event.
- * @param {Array<string>} otherClientIds - Array of other client IDs.
- */
-function handleIntroduction(otherClientIds) {
+/* ---------------- Handlers de signaling ---------------- */
+
+function handleIntroduction(otherClientIds = []) {
   otherClientIds.forEach((theirId) => {
-    if (theirId !== socket.id) {
-      peers[theirId] = { peerConnection: createPeerConnection(theirId, true) };
+    if (theirId === socket.id) return;
+    if (!peers[theirId]) {
+      const pc = createPeerConnection(theirId, true);
+      peers[theirId] = { peerConnection: pc, createdAt: Date.now() };
       createClientMediaElements(theirId);
     }
   });
 }
 
-/**
- * Handles the new user connected event.
- * @param {string} theirId - The ID of the newly connected user.
- */
 function handleNewUserConnected(theirId) {
-  if (theirId !== socket.id && !(theirId in peers)) {
+  if (!theirId || theirId === socket.id) return;
+  if (!peers[theirId]) {
     peers[theirId] = {};
     createClientMediaElements(theirId);
   }
 }
 
-/**
- * Handles the user disconnected event.
- * @param {string} _id - The ID of the disconnected user.
- */
 function handleUserDisconnected(_id) {
-  if (_id !== socket.id) {
-    removeClientMediaElements(_id);
-    delete peers[_id];
+  if (!_id || _id === socket.id) return;
+  removeClientMediaElements(_id);
+  if (peers[_id] && peers[_id].peerConnection) {
+    try {
+      peers[_id].peerConnection.destroy?.();
+    } catch (e) {}
+  }
+  delete peers[_id];
+
+  if (screenSharingPeerId === _id) {
+    screenSharingPeerId = null;
+    emitScreenShareEvent(false, null, false);
   }
 }
 
-/**
- * Handles the signal event.
- * @param {string} to - The ID of the receiving user.
- * @param {string} from - The ID of the sending user.
- * @param {any} data - The signal data.
- */
 function handleSignal(to, from, data) {
   if (to !== socket.id) return;
 
-  let peer = peers[from];
-  if (peer && peer.peerConnection) {
-    peer.peerConnection.signal(data);
+  if (peers[from] && peers[from].peerConnection) {
+    peers[from].peerConnection.signal(data);
   } else {
-    let peerConnection = createPeerConnection(from, false);
-    peers[from] = { peerConnection };
-    peerConnection.signal(data);
+    // Crear peer si no existe
+    const pc = createPeerConnection(from, false);
+    peers[from] = { peerConnection: pc, createdAt: Date.now() };
+    createClientMediaElements(from);
+    pc.signal(data);
   }
 }
 
-/**
- * Creates a new peer connection.
- * @function createPeerConnection
- * @param {string} theirSocketId - The socket ID of the peer.
- * @param {boolean} [isInitiator=false] - Whether the current client is the initiator.
- * @returns {Peer} The created peer connection.
- */
-function createPeerConnection(theirSocketId, isInitiator = false) {
+function handleRemoteScreenShareStarted(userId) {
+  console.log("Remoto empezó a compartir:", userId);
+  screenSharingPeerId = userId;
+  emitScreenShareEvent(true, userId, false);
+
+  // Al detectarlo, reposicionar elementos DOM existentes si fuera necesario
+  // (createClientMediaElements ya coloca según screenSharingPeerId)
+}
+
+function handleRemoteScreenShareStopped(userId) {
+  console.log("Remoto dejó de compartir:", userId);
+  if (screenSharingPeerId === userId) {
+    screenSharingPeerId = null;
+    emitScreenShareEvent(false, null, false);
+  }
+}
+
+/* ---------------- Crear Peer ---------------- */
+
+function buildIceServers() {
   const iceServers = [];
 
   if (iceServerUrl) {
     const urls = iceServerUrl
       .split(",")
-      .map(url => url.trim())
+      .map((u) => u.trim())
       .filter(Boolean)
-      .map(url => {
-        if (!/^stun:|^turn:|^turns:/.test(url)) {
-          return `turn:${url}`;
+      .map((u) => {
+        if (!/^stun:|^turn:|^turns:/.test(u)) {
+          return `turn:${u}`;
         }
-        return url;
+        return u;
       });
 
-    urls.forEach(url => {
+    urls.forEach((url) => {
       const serverConfig = { urls: url };
-      if (iceServerUsername) {
-        serverConfig.username = iceServerUsername;
-      }
-      if (iceServerCredential) {
-        serverConfig.credential = iceServerCredential;
-      }
+      if (iceServerUsername) serverConfig.username = iceServerUsername;
+      if (iceServerCredential) serverConfig.credential = iceServerCredential;
       iceServers.push(serverConfig);
     });
   }
@@ -168,154 +187,293 @@ function createPeerConnection(theirSocketId, isInitiator = false) {
   if (!iceServers.length) {
     iceServers.push({ urls: "stun:stun.l.google.com:19302" });
   } else {
-    const hasTurn = iceServers.some(server =>
-      Array.isArray(server.urls)
-        ? server.urls.some(url => url.startsWith("turn:") || url.startsWith("turns:"))
-        : server.urls.startsWith("turn:") || server.urls.startsWith("turns:")
+    const hasTurn = iceServers.some((s) =>
+      Array.isArray(s.urls)
+        ? s.urls.some((u) => u.startsWith("turn:") || u.startsWith("turns:"))
+        : s.urls.startsWith("turn:") || s.urls.startsWith("turns:")
     );
-    if (!hasTurn) {
-      iceServers.push({ urls: "stun:stun.l.google.com:19302" });
-    }
+    if (!hasTurn) iceServers.push({ urls: "stun:stun.l.google.com:19302" });
   }
+
+  return iceServers;
+}
+
+function createPeerConnection(theirSocketId, isInitiator = false) {
+  const iceServers = buildIceServers();
 
   const peerConnection = new Peer({
     initiator: isInitiator,
-    config: {
-      iceServers,
-    },
+    trickle: true,
+    config: { iceServers },
+    stream: null, // agregaremos manualmente (ver abajo)
   });
 
-  peerConnection.on("signal", (data) =>
-    socket.emit("signal", theirSocketId, socket.id, data)
-  );
-  peerConnection.on("connect", () =>
-    peerConnection.addStream(localMediaStream)
-  );
-  peerConnection.on("stream", (stream) =>
-    updateClientMediaElements(theirSocketId, stream)
-  );
+  // cuando el peer genera su señal (offer/answer/candidates)
+  peerConnection.on("signal", (data) => {
+    if (!socket) return;
+    socket.emit("signal", theirSocketId, socket.id, data);
+  });
 
+  // cuando recibimos stream remoto
+  peerConnection.on("stream", (stream) => {
+    updateClientMediaElements(theirSocketId, stream);
+  });
+
+  peerConnection.on("error", (err) => {
+    console.warn("Peer error", theirSocketId, err);
+  });
+
+  peerConnection.on("close", () => {
+    // limpiar
+    removeClientMediaElements(theirSocketId);
+    try {
+      peerConnection.destroy?.();
+    } catch (e) {}
+    delete peers[theirSocketId];
+  });
+
+  // --------- Agregar stream al peer EN LA CREACIÓN (fix principal) ----------
+  // Elegir qué stream enviar (si hay pantalla, se prioriza)
+  const streamToSend = isScreenSharing && screenStream ? screenStream : localMediaStream;
+  if (streamToSend) {
+    try {
+      peerConnection.addStream(streamToSend);
+    } catch (e) {
+      // En caso que simple-peer no acepte addStream (viejas versiones),
+      // intentar añadir tracks manualmente a RTCPeerConnection
+      try {
+        const pc = peerConnection._pc;
+        if (pc && pc.addTrack) {
+          streamToSend.getTracks().forEach((track) => {
+            pc.addTrack(track, streamToSend);
+          });
+        }
+      } catch (err) {
+        console.error("No fue posible agregar stream al peer:", err);
+      }
+    }
+  }
+
+  // Guardar
   return peerConnection;
 }
 
-/**
- * Disables the outgoing media stream.
- * @function disableOutgoingStream
- */
-export function disableOutgoingStream() {
-  localMediaStream.getTracks().forEach((track) => {
-    track.enabled = false;
-  });
-}
+/* ---------------- Screen-sharing (start/stop) ---------------- */
 
-/**
- * Enables the outgoing media stream.
- * @function enableOutgoingStream
- */
-export function enableOutgoingStream() {
-  localMediaStream.getTracks().forEach((track) => {
-    track.enabled = true;
-  });
-}
-
-/**
- * NUEVO: Mutear/desmutear solo el audio
- */
-export function toggleAudio(muted) {
-  if (localMediaStream) {
-    const audioTracks = localMediaStream.getAudioTracks();
-    audioTracks.forEach(track => {
-      track.enabled = !muted;
+export async function startScreenShare() {
+  try {
+    // pedir pantalla
+    screenStream = await navigator.mediaDevices.getDisplayMedia({
+      video: { cursor: "always" },
+      audio: false,
     });
+
+    // manejar cuando usuario detiene desde navegador
+    const vtrack = screenStream.getVideoTracks()[0];
+    if (vtrack) {
+      vtrack.onended = () => {
+        stopScreenShare();
+      };
+    }
+
+    isScreenSharing = true;
+    screenSharingPeerId = socket?.id || "local"; // marca localmente
+
+    // notificar al servidor
+    socket?.emit?.("screenShareStarted", socket.id);
+
+    // actualizar video local
+    const localVideoEl = document.getElementById("localVideo");
+    if (localVideoEl) localVideoEl.srcObject = screenStream;
+
+    // Reemplazar track en cada peer (si existe sender) o agregar si no existe
+    Object.values(peers).forEach(({ peerConnection }) => {
+      if (!peerConnection || !screenStream) return;
+      try {
+        const pc = peerConnection._pc;
+        const videoTrack = screenStream.getVideoTracks()[0];
+        if (pc && pc.getSenders) {
+          const sender = pc.getSenders().find((s) => s.track && s.track.kind === "video");
+          if (sender && sender.replaceTrack) {
+            sender.replaceTrack(videoTrack);
+          } else {
+            // fallback: addTrack
+            pc.addTrack(videoTrack, screenStream);
+          }
+        } else {
+          // fallback simple-peer api
+          peerConnection.addStream(screenStream);
+        }
+      } catch (err) {
+        console.error("Error al reemplazar track por screenStream:", err);
+      }
+    });
+
+    emitScreenShareEvent(true, "local", true);
+    return true;
+  } catch (error) {
+    console.error("Error al iniciar screen share:", error);
+    isScreenSharing = false;
+    screenStream = null;
+    return false;
   }
 }
 
-/**
- * NUEVO: Encender/apagar solo el video
- */
-export function toggleVideo(videoOff) {
-  if (localMediaStream) {
-    const videoTracks = localMediaStream.getVideoTracks();
-    videoTracks.forEach(track => {
-      track.enabled = !videoOff;
-    });
+export function stopScreenShare() {
+  if (!isScreenSharing) return;
+  // detener tracks
+  if (screenStream) {
+    screenStream.getTracks().forEach((t) => t.stop());
+    screenStream = null;
   }
+
+  isScreenSharing = false;
+  screenSharingPeerId = null;
+
+  // notificar
+  socket?.emit?.("screenShareStopped", socket.id);
+
+  // volver local video a camera
+  const localVideoEl = document.getElementById("localVideo");
+  if (localVideoEl && localMediaStream) localVideoEl.srcObject = localMediaStream;
+
+  // Reemplazar en peers el track por el track de la cámara
+  Object.values(peers).forEach(({ peerConnection }) => {
+    if (!peerConnection || !localMediaStream) return;
+    try {
+      const pc = peerConnection._pc;
+      const cameraTrack = localMediaStream.getVideoTracks()[0];
+      if (pc && pc.getSenders) {
+        const sender = pc.getSenders().find((s) => s.track && s.track.kind === "video");
+        if (sender && sender.replaceTrack && cameraTrack) {
+          sender.replaceTrack(cameraTrack);
+        } else if (cameraTrack) {
+          pc.addTrack(cameraTrack, localMediaStream);
+        }
+      } else {
+        peerConnection.addStream(localMediaStream);
+      }
+    } catch (err) {
+      console.error("Error al restablecer track de cámara:", err);
+    }
+  });
+
+  emitScreenShareEvent(false, null, true);
 }
 
-/**
- * Creates media elements for a client (AUDIO + VIDEO si disponible).
- * @function createClientMediaElements
- * @param {string} _id - The ID of the client.
- */
+/* ---------------- DOM helpers: crear/actualizar/remover elementos de video ---------------- */
+
 function createClientMediaElements(_id) {
-  // Crear contenedor para video/audio
-  const videoContainer = document.getElementById("remoteVideos");
-  if (videoContainer) {
-    const videoWrapper = document.createElement("div");
-    videoWrapper.id = `${_id}_wrapper`;
-    videoWrapper.className = "remote-video-wrapper";
-    
-    const videoEl = document.createElement("video");
-    videoEl.id = `${_id}_video`;
-    videoEl.autoplay = true;
-    videoEl.playsInline = true;
-    videoEl.muted = false;
-    
-    // Agregar un placeholder visual
-    const placeholder = document.createElement("div");
-    placeholder.id = `${_id}_placeholder`;
-    placeholder.style.cssText = `
-      position: absolute;
-      top: 0;
-      left: 0;
-      width: 100%;
-      height: 100%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-      color: white;
-      font-size: 48px;
-      font-weight: bold;
-    `;
-    placeholder.textContent = "🎤";
-    
-    videoWrapper.style.position = "relative";
-    videoWrapper.appendChild(videoEl);
-    videoWrapper.appendChild(placeholder);
-    videoContainer.appendChild(videoWrapper);
+  // Si ya existe, no la creamos de nuevo
+  if (document.getElementById(`${_id}_wrapper`)) return;
+
+  // Decidir contenedor: si hay un usuario compartiendo, colocar al que comparte en main
+  let container;
+  if (screenSharingPeerId) {
+    if (_id === screenSharingPeerId) {
+      container = document.getElementById("remoteVideos"); // que vaya al área principal (grande)
+    } else {
+      container = document.getElementById("sidebarVideos"); // los demás al sidebar
+    }
+  } else {
+    container = document.getElementById("remoteVideos");
   }
+
+  if (!container) {
+    console.warn("Contenedor de videos no encontrado para:", _id);
+    return;
+  }
+
+  const videoWrapper = document.createElement("div");
+  videoWrapper.id = `${_id}_wrapper`;
+  videoWrapper.className = `remote-video-wrapper`;
+
+  const videoEl = document.createElement("video");
+  videoEl.id = `${_id}_video`;
+  videoEl.autoplay = true;
+  videoEl.playsInline = true;
+  videoEl.muted = false; // remote videos no deben mutearse por defecto
+  videoEl.style.width = "100%";
+
+  const placeholder = document.createElement("div");
+  placeholder.id = `${_id}_placeholder`;
+  placeholder.className = "video-placeholder";
+  placeholder.style.cssText = `
+    position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+    background: linear-gradient(135deg,#667eea 0%,#764ba2 100%); color:white; font-size:48px; font-weight:700;
+  `;
+  placeholder.textContent = "🎤";
+
+  videoWrapper.style.position = "relative";
+  videoWrapper.appendChild(videoEl);
+  videoWrapper.appendChild(placeholder);
+  container.appendChild(videoWrapper);
 }
 
-/**
- * Updates media elements for a client with a new stream.
- * @function updateClientMediaElements
- * @param {string} _id - The ID of the client.
- * @param {MediaStream} stream - The new media stream.
- */
 function updateClientMediaElements(_id, stream) {
+  // Si el que envía el stream es el que comparte y estamos en modo sharing, moverlo al main
+  if (screenSharingPeerId && _id === screenSharingPeerId) {
+    // Asegurar que existe en remoteVideos
+    const currentWrapper = document.getElementById(`${_id}_wrapper`);
+    const main = document.getElementById("remoteVideos");
+    if (currentWrapper && main && currentWrapper.parentElement !== main) {
+      currentWrapper.remove();
+      main.appendChild(currentWrapper);
+    }
+  }
+
   const videoEl = document.getElementById(`${_id}_video`);
   const placeholder = document.getElementById(`${_id}_placeholder`);
-  
+
   if (videoEl) {
     videoEl.srcObject = stream;
-    
-    // Ocultar placeholder si hay tracks de video
-    const hasVideo = stream.getVideoTracks().length > 0;
-    if (placeholder) {
-      placeholder.style.display = hasVideo ? "none" : "flex";
+    const hasVideo = stream && stream.getVideoTracks().length > 0;
+    if (placeholder) placeholder.style.display = hasVideo ? "none" : "flex";
+  } else {
+    // Si no existe, crear elementos y volver a setear
+    createClientMediaElements(_id);
+    const newVideo = document.getElementById(`${_id}_video`);
+    if (newVideo) newVideo.srcObject = stream;
+    const newPlaceholder = document.getElementById(`${_id}_placeholder`);
+    if (newPlaceholder) {
+      const hasVideo = stream && stream.getVideoTracks().length > 0;
+      newPlaceholder.style.display = hasVideo ? "none" : "flex";
     }
   }
 }
 
-/**
- * Removes media elements for a client.
- * @function removeClientMediaElements
- * @param {string} _id - The ID of the client.
- */
 function removeClientMediaElements(_id) {
   const wrapper = document.getElementById(`${_id}_wrapper`);
-  if (wrapper) {
-    wrapper.remove();
-  }
+  if (wrapper) wrapper.remove();
+}
+
+/* ---------------- utilidades públicas ---------------- */
+
+export function toggleAudio(muted) {
+  if (!localMediaStream) return;
+  localMediaStream.getAudioTracks().forEach((t) => (t.enabled = !muted));
+}
+
+export function toggleVideo(videoOff) {
+  if (!localMediaStream) return;
+  // Si se está compartiendo pantalla, no togglear la cámara local (la pantalla está activa)
+  if (isScreenSharing) return;
+  localMediaStream.getVideoTracks().forEach((t) => (t.enabled = !videoOff));
+}
+
+export function getScreenSharingStatus() {
+  return {
+    isSharing: isScreenSharing,
+    sharingPeerId: screenSharingPeerId,
+  };
+}
+
+export function disableOutgoingStream() {
+  if (!localMediaStream) return;
+  localMediaStream.getTracks().forEach((t) => (t.enabled = false));
+}
+
+export function enableOutgoingStream() {
+  if (!localMediaStream) return;
+  localMediaStream.getTracks().forEach((t) => (t.enabled = true));
 }
